@@ -1,0 +1,155 @@
+[
+  {
+    "id": "tpl_1795748371292",
+    "title": "ขอรายชื่อผู้ป่วยเบาหวานความดัน ที่มีผล HbA1c เกิน 7",
+    "promptText": "ขอรายชื่อผู้ป่วยเบาหวานความดัน ที่มีผล HbA1c เกิน 7",
+    "sql": "SELECT\n      o.hn,\n      CONCAT(COALESCE(p.pname, ''), COALESCE(p.fname, ''), ' ', COALESCE(p.lname, '')) AS patient_name,\n      li.lab_items_name,\n      TRIM(lo.lab_order_result) AS lab_result,\n      lh.order_date AS lab_order_date\n    FROM lab_head lh\n    INNER JOIN lab_order lo ON lo.lab_order_number = lh.lab_order_number\n    INNER JOIN lab_items li ON li.lab_items_code = lo.lab_items_code\n    INNER JOIN ovst o ON o.vn = lh.vn\n    INNER JOIN patient p ON p.hn = o.hn\n    LEFT JOIN vn_stat v ON v.vn = o.vn\n    WHERE li.lab_items_name LIKE '%HbA1c%'\n      AND TRIM(lo.lab_order_result) REGEXP '^[0-9]+(\\.[0-9]+)?$'\n      AND CAST(TRIM(lo.lab_order_result) AS DECIMAL(6,2)) > 7\n      \n    AND (\n      EXISTS (\n        SELECT 1 FROM ovstdiag d\n        WHERE d.vn = o.vn AND d.icd10 REGEXP '^(E1[0-4]|I1[0-5])'\n      )\n      OR v.pdx REGEXP '^(E1[0-4]|I1[0-5])'\n    )\n    LIMIT 50",
+    "selectedTables": [
+      "vn_stat",
+      "ovst",
+      "patient",
+      "ovstdiag",
+      "lab_head",
+      "lab_order"
+    ],
+    "usageCount": 5,
+    "createdAt": "2026-11-27T02:59:31.292Z",
+    "updatedAt": "2026-11-27T06:49:50.989Z"
+  },
+  {
+    "id": "tpl_1795748628324",
+    "title": "ขอรายชื่อผู้ป่วยเบาหวานความดัน ที่มีผล HbA1c ไม่เกิน 7",
+    "promptText": "ขอรายชื่อผู้ป่วยเบาหวานความดัน ที่มีผล HbA1c ไม่เกิน 7",
+    "sql": "SELECT DISTINCT p.hn, p.pname, p.fname, p.lname, p.cid, p.birthday, p.sex, vst.vstdate, vst.pttype, vst.main_dep, vst.doctor, lh.lab_order_number, lo.lab_order_result\nFROM vn_stat vs\nJOIN ovst vst ON vs.vn = vst.vn\nJOIN patient p ON vst.hn = p.hn\nJOIN ovstdiag od ON vst.vn = od.vn\nJOIN lab_head lh ON vst.vn = lh.vn\nJOIN lab_order lo ON lh.lab_order_number = lo.lab_order_number\nJOIN lab_items li ON lo.lab_items_code = li.lab_items_code\nWHERE od.icd10 REGEXP '^(E1[0-4]|I1[0-5])'\nAND li.lab_items_name = 'HbA1c'\nAND TRIM(lo.lab_order_result) REGEXP '^[0-9]+(\\.[0-9]+)?$'\nAND CAST(TRIM(lo.lab_order_result) AS DECIMAL(6,2)) <= 7\nGROUP BY p.hn, p.pname, p.fname, p.lname, p.cid, p.birthday, p.sex, vst.vstdate, vst.pttype, vst.main_dep, vst.doctor, lh.lab_order_number\nLIMIT 200",
+    "selectedTables": [
+      "vn_stat",
+      "ovst",
+      "patient",
+      "ovstdiag",
+      "lab_head",
+      "lab_items"
+    ],
+    "usageCount": 2,
+    "createdAt": "2026-11-27T03:03:48.324Z",
+    "updatedAt": "2026-11-27T06:39:32.960Z"
+  },
+  {
+    "id": "tpl_1795752626311",
+    "title": "ขอดูรายชื่อวันนัดของผู้ป่วยในระบบ",
+    "promptText": "ขอดูรายชื่อวันนัดของผู้ป่วยในระบบ",
+    "sql": "SELECT patient.fname, patient.lname, oapp.nextdate, oapp.clinic, oapp.depcode, oapp.oapp_status_id FROM oapp JOIN patient ON oapp.hn = patient.hn ORDER BY oapp.nextdate LIMIT 200",
+    "selectedTables": [
+      "oapp",
+      "vn_stat",
+      "patient",
+      "ovst",
+      "doctor",
+      "pttype"
+    ],
+    "usageCount": 1,
+    "createdAt": "2026-11-27T04:10:26.311Z",
+    "updatedAt": "2026-11-27T05:47:42.030Z"
+  },
+  {
+    "id": "tpl_1795751519901",
+    "title": "ขอดูรหัสการวินิจฉัยโรคของผู้ป่วยทั้งหมด",
+    "promptText": "ขอดูรหัสการวินิจฉัยโรคของผู้ป่วยทั้งหมด",
+    "sql": "SELECT vn_stat.vn, vn_stat.hn, vn_stat.vstdate, vn_stat.age_y, vn_stat.sex, GROUP_CONCAT(DISTINCT od.icd10 ORDER BY od.icd10 SEPARATOR ', ') AS icd10_codes  \nFROM vn_stat  \nJOIN ovstdiag od ON vn_stat.vn = od.vn  \nGROUP BY vn_stat.vn, vn_stat.hn, vn_stat.vstdate, vn_stat.age_y, vn_stat.sex  \nORDER BY vn_stat.vstdate DESC  \nLIMIT 200",
+    "selectedTables": [
+      "vn_stat",
+      "ovst",
+      "ovstdiag",
+      "patient",
+      "doctor",
+      "oapp"
+    ],
+    "usageCount": 1,
+    "createdAt": "2026-11-27T03:51:59.901Z",
+    "updatedAt": "2026-11-27T05:47:36.506Z"
+  },
+  {
+    "id": "tpl_1795748920328",
+    "title": "ขอรายชื่อผู้ป่วยทั้งหมดในระบบ",
+    "promptText": "ขอรายชื่อผู้ป่วยทั้งหมดในระบบ",
+    "sql": "SELECT * FROM patient LIMIT 200",
+    "selectedTables": [
+      "patient",
+      "vn_stat",
+      "ovst",
+      "doctor",
+      "oapp",
+      "pttype"
+    ],
+    "usageCount": 1,
+    "createdAt": "2026-11-27T03:08:40.328Z",
+    "updatedAt": "2026-11-27T03:32:30.855Z"
+  },
+  {
+    "id": "tpl_1795753034605",
+    "title": "ขอดูรายชื่อแพทย์และสิทธิการรักษาของผู้ป่วย",
+    "promptText": "ขอดูรายชื่อแพทย์และสิทธิการรักษาของผู้ป่วย",
+    "sql": "SELECT o.hn, p.pname, p.fname, p.lname, o.vstdate, d.name AS doctor_name, pt.name AS pttype_name\nFROM (SELECT vn, hn, pttype, doctor, vstdate FROM ovst ORDER BY vn DESC LIMIT 200) o\nJOIN patient p ON o.hn = p.hn\nLEFT JOIN pttype pt ON o.pttype = pt.pttype\nLEFT JOIN doctor d ON o.doctor = d.code\nORDER BY o.vn DESC\nLIMIT 200",
+    "selectedTables": [
+      "doctor",
+      "pttype",
+      "patient",
+      "ovst",
+      "vn_stat",
+      "oapp"
+    ],
+    "usageCount": 0,
+    "createdAt": "2026-11-27T04:17:14.605Z",
+    "updatedAt": "2026-11-27T04:17:14.605Z"
+  },
+  {
+    "id": "tpl_1795752353239",
+    "title": "ขอดูชื่อ นามสกุล และรหัสการวินิจฉัยโรคของผู้ป่วยทั้งหมด",
+    "promptText": "ขอดูชื่อ นามสกุล และรหัสการวินิจฉัยโรคของผู้ป่วยทั้งหมด",
+    "sql": "SELECT\n        o.hn,\n        CONCAT(COALESCE(p.pname, ''), COALESCE(p.fname, ''), ' ', COALESCE(p.lname, '')) AS patient_name,\n        o.vn,\n        o.vstdate,\n        GROUP_CONCAT(DISTINCT od.icd10 ORDER BY od.icd10 SEPARATOR ', ') AS icd10_codes\n      FROM (SELECT vn, hn, vstdate FROM ovst ORDER BY vn DESC LIMIT 200) o\n      INNER JOIN patient p ON p.hn = o.hn\n      LEFT JOIN ovstdiag od ON od.vn = o.vn\n      GROUP BY o.vn, o.hn, p.pname, p.fname, p.lname, o.vstdate\n      ORDER BY o.vn DESC\n      LIMIT 200",
+    "selectedTables": [
+      "ovst",
+      "vn_stat",
+      "ovstdiag",
+      "patient",
+      "doctor",
+      "oapp"
+    ],
+    "usageCount": 0,
+    "createdAt": "2026-11-27T04:05:53.239Z",
+    "updatedAt": "2026-11-27T04:05:53.239Z"
+  },
+  {
+    "id": "tpl_1795750649963",
+    "title": "ขอดูผลตรวจแล็บทั้งหมดของ นายทดสอบ ระบบหนึ่ง",
+    "promptText": "ขอดูผลตรวจแล็บทั้งหมดของ นายทดสอบ ระบบหนึ่ง",
+    "sql": "SELECT \n  p.hn, p.fname, p.lname, p.cid, \n  o.vstdate, o.pttype, o.main_dep, \n  lh.lab_order_number, li.lab_items_name, lo.lab_order_result\nFROM \n  patient p\nJOIN \n  ovst o ON p.hn = o.hn\nJOIN \n  lab_head lh ON o.vn = lh.vn\nJOIN \n  lab_order lo ON lh.lab_order_number = lo.lab_order_number\nJOIN \n  lab_items li ON lo.lab_items_code = li.lab_items_code\nWHERE \n  p.fname = 'ทดสอบ' AND p.lname = 'ระบบหนึ่ง'\nLIMIT 200",
+    "selectedTables": [
+      "lab_order",
+      "lab_head",
+      "lab_items",
+      "vn_stat",
+      "patient",
+      "ovst"
+    ],
+    "usageCount": 0,
+    "createdAt": "2026-11-27T03:37:29.963Z",
+    "updatedAt": "2026-11-27T03:37:29.963Z"
+  },
+  {
+    "id": "tpl_1795750326444",
+    "title": "ขอดูข้อมูลการมารับบริการของ นางมานี มีนา",
+    "promptText": "ขอดูข้อมูลการมารับบริการของ นางมานี มีนา",
+    "sql": "SELECT patient.hn, patient.fname, patient.lname, ovst.vstdate, ovst.pttype, ovst.main_dep, doctor.name AS doctor_name, vn_stat.age_y, vn_stat.sex FROM patient JOIN ovst ON patient.hn = ovst.hn JOIN vn_stat ON ovst.vn = vn_stat.vn JOIN doctor ON ovst.doctor = doctor.code WHERE patient.fname = 'มานี' AND patient.lname = 'มีนา' LIMIT 200",
+    "selectedTables": [
+      "ovst",
+      "patient",
+      "vn_stat",
+      "doctor",
+      "oapp",
+      "lab_head"
+    ],
+    "usageCount": 0,
+    "createdAt": "2026-11-27T03:32:06.444Z",
+    "updatedAt": "2026-11-27T03:32:06.444Z"
+  }
+]
