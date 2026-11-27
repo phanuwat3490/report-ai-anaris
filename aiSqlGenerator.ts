@@ -97,6 +97,7 @@ function buildHybridContext(tables: TableMeta[]): string {
     '- Join lab tables ONLY when the prompt asks about lab tests/results/HbA1c/blood tests: lab_head lh JOIN lab_order lo ON lo.lab_order_number = lh.lab_order_number JOIN lab_items li ON li.lab_items_code = lo.lab_items_code',
     '- NEVER split multiple ICD-10 diagnosis codes from ovstdiag into duplicate patient/visit rows. Always aggregate multiple ICD-10 codes with GROUP_CONCAT(DISTINCT od.icd10 ORDER BY od.icd10 SEPARATOR \', \') AS icd10_codes and GROUP BY all non-aggregated selected columns.',
     '- Also aggregate multiple lab items with GROUP_CONCAT(DISTINCT ...) and GROUP BY when listing visits or patients so each patient/visit appears once.',
+    '- Always include patient address using COALESCE(NULLIF(TRIM(p.informaddr), \'\'), CONCAT_WS(\' \', NULLIF(p.addrpart, \'\'), IF(NULLIF(p.moopart, \'\') IS NOT NULL, CONCAT(\'หมู่ \', p.moopart), NULL), NULLIF(p.road, \'\'))) AS patient_address whenever selecting patient rows.',
     '- Select only columns relevant to the user prompt.',
     'Clinical & safety rules:',
     `- DM ICD-10: ${HOSXP_SEMANTIC_RULES.clinicalRules.dmIcd10Regex}`,
@@ -123,6 +124,9 @@ function detectComparisonOperator(promptText: string): '<=' | '<' | '>=' | '>' {
   return '>';
 }
 
+const PATIENT_ADDRESS_EXPR =
+  "COALESCE(NULLIF(TRIM(p.informaddr), ''), CONCAT_WS(' ', NULLIF(p.addrpart, ''), IF(NULLIF(p.moopart, '') IS NOT NULL, CONCAT('หมู่ ', p.moopart), NULL), NULLIF(p.road, ''))) AS patient_address";
+
 function buildFallbackSql(promptText: string): string {
   const lower = promptText.toLowerCase();
 
@@ -134,6 +138,7 @@ function buildFallbackSql(promptText: string): string {
       SELECT
         p.hn,
         CONCAT(COALESCE(p.pname, ''), COALESCE(p.fname, ''), ' ', COALESCE(p.lname, '')) AS patient_name,
+        ${PATIENT_ADDRESS_EXPR},
         o.vn,
         o.vstdate,
         o.main_dep,
@@ -147,7 +152,7 @@ function buildFallbackSql(promptText: string): string {
       LEFT JOIN ovstdiag od ON od.vn = o.vn
       WHERE p.fname LIKE '%${firstName}%'
         AND p.lname LIKE '%${lastName}%'
-      GROUP BY p.hn, p.pname, p.fname, p.lname, o.vn, o.vstdate, o.main_dep, d.name, pt.name
+      GROUP BY p.hn, p.pname, p.fname, p.lname, p.informaddr, p.addrpart, p.moopart, p.road, o.vn, o.vstdate, o.main_dep, d.name, pt.name
       LIMIT 50
     `.trim();
   }
@@ -157,13 +162,14 @@ function buildFallbackSql(promptText: string): string {
       SELECT
         o.hn,
         CONCAT(COALESCE(p.pname, ''), COALESCE(p.fname, ''), ' ', COALESCE(p.lname, '')) AS patient_name,
+        ${PATIENT_ADDRESS_EXPR},
         o.vn,
         o.vstdate,
         GROUP_CONCAT(DISTINCT od.icd10 ORDER BY od.icd10 SEPARATOR ', ') AS icd10_codes
       FROM (SELECT vn, hn, vstdate FROM ovst ORDER BY vn DESC LIMIT 200) o
       INNER JOIN patient p ON p.hn = o.hn
       LEFT JOIN ovstdiag od ON od.vn = o.vn
-      GROUP BY o.vn, o.hn, p.pname, p.fname, p.lname, o.vstdate
+      GROUP BY o.vn, o.hn, p.pname, p.fname, p.lname, p.informaddr, p.addrpart, p.moopart, p.road, o.vstdate
       ORDER BY o.vn DESC
       LIMIT 200
     `.trim();
@@ -187,6 +193,7 @@ function buildFallbackSql(promptText: string): string {
       SELECT
         o.hn,
         CONCAT(COALESCE(p.pname, ''), COALESCE(p.fname, ''), ' ', COALESCE(p.lname, '')) AS patient_name,
+        ${PATIENT_ADDRESS_EXPR},
         li.lab_items_name,
         TRIM(lo.lab_order_result) AS lab_result,
         lh.order_date AS lab_order_date
@@ -227,6 +234,7 @@ function buildFallbackSql(promptText: string): string {
     SELECT
       o.hn,
       CONCAT(COALESCE(p.pname, ''), COALESCE(p.fname, ''), ' ', COALESCE(p.lname, '')) AS patient_name,
+      ${PATIENT_ADDRESS_EXPR},
       li.lab_items_name,
       TRIM(lo.lab_order_result) AS lab_result,
       lh.order_date AS lab_order_date
