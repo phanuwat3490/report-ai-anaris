@@ -310,11 +310,15 @@ export async function exportToPdf(
   meta: ExportMetadata,
   outputPath: string
 ): Promise<string> {
+  // --- Thai font resolution: prefer bundled static font, then system fonts ---
+  const bundledLeelawUI = path.join(__dirname, 'fonts', 'LeelawUI.ttf');
   const winFontsDir = 'C:\\Windows\\Fonts';
-  const sarabunRegular = path.join(winFontsDir, 'THSarabunNew.ttf');
-  const tahomaRegular = path.join(winFontsDir, 'tahoma.ttf');
-  const fontPath = fsSync.existsSync(sarabunRegular) ? sarabunRegular : tahomaRegular;
-  const baseSize = fsSync.existsSync(sarabunRegular) ? 15 : 10;
+  const sysSarabun = path.join(winFontsDir, 'THSarabunNew.ttf');
+  const sysLeelawUI = path.join(winFontsDir, 'LeelawUI.ttf');
+  const sysTahoma = path.join(winFontsDir, 'tahoma.ttf');
+  const fontCandidates = [bundledLeelawUI, sysSarabun, sysLeelawUI, sysTahoma];
+  const fontPath = fontCandidates.find((f) => fsSync.existsSync(f)) || '';
+  const baseSize = fontPath.includes('Sarabun') ? 15 : 11;
 
   const headers = rows.length > 0 ? Object.keys(rows[0]) : ['สถานะข้อมูล'];
   const dataRows = rows.length > 0 ? rows : [{ สถานะข้อมูล: 'ไม่พบข้อมูลตามเงื่อนไขที่ระบุ' }];
@@ -326,8 +330,11 @@ export async function exportToPdf(
     margin: 32,
   });
 
-  if (fsSync.existsSync(fontPath)) {
+  if (fontPath && fsSync.existsSync(fontPath)) {
+    console.log('[PDF] Using font:', fontPath);
     doc.font(fontPath);
+  } else {
+    console.warn('[PDF] WARNING: No Thai font found! PDF will have garbled text.');
   }
 
   doc.fontSize(baseSize + 6).fillColor('#1B365D').text(meta.reportTitle);
