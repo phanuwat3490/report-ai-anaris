@@ -12,9 +12,9 @@
       "lab_head",
       "lab_items"
     ],
-    "usageCount": 5,
+    "usageCount": 6,
     "createdAt": "2026-11-27T03:03:48.324Z",
-    "updatedAt": "2026-11-30T01:18:51.244Z"
+    "updatedAt": "2026-11-30T03:12:07.006Z"
   },
   {
     "id": "tpl_1795752626311",
@@ -29,9 +29,9 @@
       "doctor",
       "pttype"
     ],
-    "usageCount": 3,
+    "usageCount": 4,
     "createdAt": "2026-11-27T04:10:26.311Z",
-    "updatedAt": "2026-11-30T01:12:01.741Z"
+    "updatedAt": "2026-11-30T03:13:43.827Z"
   },
   {
     "id": "tpl_1795748371292",
@@ -46,9 +46,26 @@
       "lab_head",
       "lab_order"
     ],
-    "usageCount": 2,
+    "usageCount": 4,
     "createdAt": "2026-11-27T02:59:31.292Z",
-    "updatedAt": "2026-11-27T07:30:48.385Z"
+    "updatedAt": "2026-11-30T03:14:55.566Z"
+  },
+  {
+    "id": "tpl_1795748920328",
+    "title": "ขอรายชื่อผู้ป่วยทั้งหมดในระบบ",
+    "promptText": "ขอรายชื่อผู้ป่วยทั้งหมดในระบบ",
+    "sql": "SELECT * FROM patient LIMIT 200",
+    "selectedTables": [
+      "patient",
+      "vn_stat",
+      "ovst",
+      "doctor",
+      "oapp",
+      "pttype"
+    ],
+    "usageCount": 2,
+    "createdAt": "2026-11-27T03:08:40.328Z",
+    "updatedAt": "2026-11-30T03:12:59.991Z"
   },
   {
     "id": "tpl_1795751519901",
@@ -66,23 +83,6 @@
     "usageCount": 1,
     "createdAt": "2026-11-27T03:51:59.901Z",
     "updatedAt": "2026-11-27T05:47:36.506Z"
-  },
-  {
-    "id": "tpl_1795748920328",
-    "title": "ขอรายชื่อผู้ป่วยทั้งหมดในระบบ",
-    "promptText": "ขอรายชื่อผู้ป่วยทั้งหมดในระบบ",
-    "sql": "SELECT * FROM patient LIMIT 200",
-    "selectedTables": [
-      "patient",
-      "vn_stat",
-      "ovst",
-      "doctor",
-      "oapp",
-      "pttype"
-    ],
-    "usageCount": 1,
-    "createdAt": "2026-11-27T03:08:40.328Z",
-    "updatedAt": "2026-11-27T03:32:30.855Z"
   },
   {
     "id": "tpl_1795753034605",

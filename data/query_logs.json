@@ -1,5 +1,95 @@
 [
   {
+    "promptText": "ขอรายชื่อผู้ป่วยเบาหวานความดัน ที่มีผล HbA1c เกิน 7",
+    "sql": "SELECT\n      o.hn,\n      CONCAT(COALESCE(p.pname, ''), COALESCE(p.fname, ''), ' ', COALESCE(p.lname, '')) AS patient_name,\n      COALESCE(NULLIF(TRIM(p.informaddr), ''), CONCAT_WS(' ', NULLIF(p.addrpart, ''), IF(NULLIF(p.moopart, '') IS NOT NULL, CONCAT('หมู่ ', p.moopart), NULL), NULLIF(p.road, ''))) AS patient_address,\n      li.lab_items_name,\n      TRIM(lo.lab_order_result) AS lab_result,\n      lh.order_date AS lab_order_date\n    FROM lab_head lh\n    INNER JOIN lab_order lo ON lo.lab_order_number = lh.lab_order_number\n    INNER JOIN lab_items li ON li.lab_items_code = lo.lab_items_code\n    INNER JOIN ovst o ON o.vn = lh.vn\n    INNER JOIN patient p ON p.hn = o.hn\n    LEFT JOIN vn_stat v ON v.vn = o.vn\n    WHERE li.lab_items_name LIKE '%HbA1c%'\n      AND TRIM(lo.lab_order_result) REGEXP '^[0-9]+(\\.[0-9]+)?$'\n      AND CAST(TRIM(lo.lab_order_result) AS DECIMAL(6,2)) > 7\n    AND (\n      EXISTS (\n        SELECT 1 FROM ovstdiag d\n        WHERE d.vn = o.vn AND d.icd10 REGEXP '^(E1[0-4]|I1[0-5])'\n      )\n      OR v.pdx REGEXP '^(E1[0-4]|I1[0-5])'\n    )\n    LIMIT 50",
+    "source": "template-cache",
+    "selectedTables": [
+      "vn_stat",
+      "ovst",
+      "patient",
+      "ovstdiag",
+      "lab_head",
+      "lab_order"
+    ],
+    "rowCount": 50,
+    "durationMs": 127,
+    "status": "success",
+    "id": "log_1796008495693_rkxe",
+    "createdAt": "2026-11-30T03:14:55.693Z"
+  },
+  {
+    "promptText": "ขอรายชื่อผู้ป่วยเบาหวานความดัน ที่มีผล HbA1c เกิน 7",
+    "sql": "SELECT\n      o.hn,\n      CONCAT(COALESCE(p.pname, ''), COALESCE(p.fname, ''), ' ', COALESCE(p.lname, '')) AS patient_name,\n      COALESCE(NULLIF(TRIM(p.informaddr), ''), CONCAT_WS(' ', NULLIF(p.addrpart, ''), IF(NULLIF(p.moopart, '') IS NOT NULL, CONCAT('หมู่ ', p.moopart), NULL), NULLIF(p.road, ''))) AS patient_address,\n      li.lab_items_name,\n      TRIM(lo.lab_order_result) AS lab_result,\n      lh.order_date AS lab_order_date\n    FROM lab_head lh\n    INNER JOIN lab_order lo ON lo.lab_order_number = lh.lab_order_number\n    INNER JOIN lab_items li ON li.lab_items_code = lo.lab_items_code\n    INNER JOIN ovst o ON o.vn = lh.vn\n    INNER JOIN patient p ON p.hn = o.hn\n    LEFT JOIN vn_stat v ON v.vn = o.vn\n    WHERE li.lab_items_name LIKE '%HbA1c%'\n      AND TRIM(lo.lab_order_result) REGEXP '^[0-9]+(\\.[0-9]+)?$'\n      AND CAST(TRIM(lo.lab_order_result) AS DECIMAL(6,2)) > 7\n    AND (\n      EXISTS (\n        SELECT 1 FROM ovstdiag d\n        WHERE d.vn = o.vn AND d.icd10 REGEXP '^(E1[0-4]|I1[0-5])'\n      )\n      OR v.pdx REGEXP '^(E1[0-4]|I1[0-5])'\n    )\n    LIMIT 50",
+    "source": "template-cache",
+    "selectedTables": [
+      "vn_stat",
+      "ovst",
+      "patient",
+      "ovstdiag",
+      "lab_head",
+      "lab_order"
+    ],
+    "rowCount": 50,
+    "durationMs": 164,
+    "status": "success",
+    "id": "log_1796008469720_tsf3",
+    "createdAt": "2026-11-30T03:14:29.720Z"
+  },
+  {
+    "promptText": "ขอดูรายชื่อวันนัดของผู้ป่วยในระบบ",
+    "sql": "SELECT patient.hn, patient.fname, patient.lname, COALESCE(NULLIF(TRIM(patient.informaddr), ''), CONCAT_WS(' ', NULLIF(patient.addrpart, ''), IF(NULLIF(patient.moopart, '') IS NOT NULL, CONCAT('หมู่ ', patient.moopart), NULL), NULLIF(patient.road, ''))) AS patient_address, oapp.nextdate, oapp.clinic, oapp.depcode, oapp.oapp_status_id FROM oapp JOIN patient ON oapp.hn = patient.hn ORDER BY oapp.nextdate LIMIT 200",
+    "source": "template-cache",
+    "selectedTables": [
+      "oapp",
+      "vn_stat",
+      "patient",
+      "ovst",
+      "doctor",
+      "pttype"
+    ],
+    "rowCount": 200,
+    "durationMs": 150,
+    "status": "success",
+    "id": "log_1796008423975_3v9c",
+    "createdAt": "2026-11-30T03:13:43.975Z"
+  },
+  {
+    "promptText": "ขอรายชื่อผู้ป่วยทั้งหมดในระบบ",
+    "sql": "SELECT * FROM patient LIMIT 200",
+    "source": "template-cache",
+    "selectedTables": [
+      "patient",
+      "vn_stat",
+      "ovst",
+      "doctor",
+      "oapp",
+      "pttype"
+    ],
+    "rowCount": 200,
+    "durationMs": 56,
+    "status": "success",
+    "id": "log_1796008380046_00qv",
+    "createdAt": "2026-11-30T03:13:00.046Z"
+  },
+  {
+    "promptText": "ขอรายชื่อผู้ป่วยเบาหวานความดัน ที่มีผล HbA1c ไม่เกิน 7",
+    "sql": "SELECT DISTINCT p.hn, p.pname, p.fname, p.lname, COALESCE(NULLIF(TRIM(p.informaddr), ''), CONCAT_WS(' ', NULLIF(p.addrpart, ''), IF(NULLIF(p.moopart, '') IS NOT NULL, CONCAT('หมู่ ', p.moopart), NULL), NULLIF(p.road, ''))) AS patient_address, p.cid, p.birthday, p.sex, vst.vstdate, vst.pttype, vst.main_dep, vst.doctor, lh.lab_order_number, lo.lab_order_result\nFROM vn_stat vs\nJOIN ovst vst ON vs.vn = vst.vn\nJOIN patient p ON vst.hn = p.hn\nJOIN ovstdiag od ON vst.vn = od.vn\nJOIN lab_head lh ON vst.vn = lh.vn\nJOIN lab_order lo ON lh.lab_order_number = lo.lab_order_number\nJOIN lab_items li ON lo.lab_items_code = li.lab_items_code\nWHERE od.icd10 REGEXP '^(E1[0-4]|I1[0-5])'\nAND li.lab_items_name = 'HbA1c'\nAND TRIM(lo.lab_order_result) REGEXP '^[0-9]+(\\.[0-9]+)?$'\nAND CAST(TRIM(lo.lab_order_result) AS DECIMAL(6,2)) <= 7\nGROUP BY p.hn, p.pname, p.fname, p.lname, p.informaddr, p.addrpart, p.moopart, p.road, p.cid, p.birthday, p.sex, vst.vstdate, vst.pttype, vst.main_dep, vst.doctor, lh.lab_order_number\nLIMIT 200",
+    "source": "template-cache",
+    "selectedTables": [
+      "vn_stat",
+      "ovst",
+      "patient",
+      "ovstdiag",
+      "lab_head",
+      "lab_items"
+    ],
+    "rowCount": 200,
+    "durationMs": 237,
+    "status": "success",
+    "id": "log_1796008327240_tuhb",
+    "createdAt": "2026-11-30T03:12:07.240Z"
+  },
+  {
     "promptText": "ขอรายชื่อผู้ป่วยเบาหวานความดัน ที่มีผล HbA1c ไม่เกิน 7",
     "sql": "SELECT DISTINCT p.hn, p.pname, p.fname, p.lname, COALESCE(NULLIF(TRIM(p.informaddr), ''), CONCAT_WS(' ', NULLIF(p.addrpart, ''), IF(NULLIF(p.moopart, '') IS NOT NULL, CONCAT('หมู่ ', p.moopart), NULL), NULLIF(p.road, ''))) AS patient_address, p.cid, p.birthday, p.sex, vst.vstdate, vst.pttype, vst.main_dep, vst.doctor, lh.lab_order_number, lo.lab_order_result\nFROM vn_stat vs\nJOIN ovst vst ON vs.vn = vst.vn\nJOIN patient p ON vst.hn = p.hn\nJOIN ovstdiag od ON vst.vn = od.vn\nJOIN lab_head lh ON vst.vn = lh.vn\nJOIN lab_order lo ON lh.lab_order_number = lo.lab_order_number\nJOIN lab_items li ON lo.lab_items_code = li.lab_items_code\nWHERE od.icd10 REGEXP '^(E1[0-4]|I1[0-5])'\nAND li.lab_items_name = 'HbA1c'\nAND TRIM(lo.lab_order_result) REGEXP '^[0-9]+(\\.[0-9]+)?$'\nAND CAST(TRIM(lo.lab_order_result) AS DECIMAL(6,2)) <= 7\nGROUP BY p.hn, p.pname, p.fname, p.lname, p.informaddr, p.addrpart, p.moopart, p.road, p.cid, p.birthday, p.sex, vst.vstdate, vst.pttype, vst.main_dep, vst.doctor, lh.lab_order_number\nLIMIT 200",
     "source": "template-cache",

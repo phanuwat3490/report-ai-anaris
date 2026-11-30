@@ -31,10 +31,34 @@ export interface ExportedFiles {
   pdfPath: string;
 }
 
+const BANGKOK_TZ = 'Asia/Bangkok';
+
+function getBangkokDateParts(date: Date): Record<string, string> {
+  const parts = new Intl.DateTimeFormat('en-GB', {
+    timeZone: BANGKOK_TZ,
+    year: 'numeric',
+    month: '2-digit',
+    day: '2-digit',
+    hour: '2-digit',
+    minute: '2-digit',
+    second: '2-digit',
+    hour12: false,
+  }).formatToParts(date);
+
+  const map: Record<string, string> = {};
+  for (const part of parts) {
+    if (part.type !== 'literal') {
+      map[part.type] = part.value;
+    }
+  }
+  return map;
+}
+
 function formatDateValue(val: unknown): string | number | boolean {
   if (val === null || val === undefined) return '';
   if (val instanceof Date) {
-    return val.toISOString().split('T')[0];
+    const p = getBangkokDateParts(val);
+    return `${p.year}-${p.month}-${p.day}`;
   }
   if (typeof val === 'object') {
     return JSON.stringify(val);
@@ -44,18 +68,20 @@ function formatDateValue(val: unknown): string | number | boolean {
 
 function formatThaiTimestamp(date: Date): string {
   return date.toLocaleString('th-TH', {
+    timeZone: BANGKOK_TZ,
     year: 'numeric',
     month: '2-digit',
     day: '2-digit',
     hour: '2-digit',
     minute: '2-digit',
     second: '2-digit',
+    hour12: false,
   });
 }
 
 function buildFileTimestamp(date: Date): string {
-  const pad = (n: number) => String(n).padStart(2, '0');
-  return `${date.getFullYear()}${pad(date.getMonth() + 1)}${pad(date.getDate())}_${pad(date.getHours())}${pad(date.getMinutes())}${pad(date.getSeconds())}`;
+  const p = getBangkokDateParts(date);
+  return `${p.year}${p.month}${p.day}_${p.hour}${p.minute}${p.second}`;
 }
 
 /**
@@ -94,9 +120,10 @@ export async function exportToXlsx(
   meta: ExportMetadata,
   outputPath: string
 ): Promise<string> {
+  const exportedAt = meta.generatedAt ?? new Date();
   const workbook = new ExcelJS.Workbook();
   workbook.creator = 'HOSxP Local AI Reporting';
-  workbook.created = meta.generatedAt || new Date();
+  workbook.created = exportedAt;
 
   const dataSheet = workbook.addWorksheet('รายงานข้อมูล', {
     views: [{ state: 'frozen', ySplit: 4 }],
@@ -104,7 +131,7 @@ export async function exportToXlsx(
 
   const headers = rows.length > 0 ? Object.keys(rows[0]) : ['สถานะข้อมูล'];
   const dataRows = rows.length > 0 ? rows : [{ สถานะข้อมูล: 'ไม่พบข้อมูลตามเงื่อนไขที่ระบุ' }];
-  const generatedTime = formatThaiTimestamp(meta.generatedAt || new Date());
+  const generatedTime = formatThaiTimestamp(exportedAt);
 
   dataSheet.mergeCells(1, 1, 1, Math.max(headers.length, 3));
   const titleCell = dataSheet.getCell('A1');
@@ -182,9 +209,10 @@ export async function exportToDocx(
   meta: ExportMetadata,
   outputPath: string
 ): Promise<string> {
+  const exportedAt = meta.generatedAt ?? new Date();
   const headers = rows.length > 0 ? Object.keys(rows[0]) : ['สถานะข้อมูล'];
   const dataRows = rows.length > 0 ? rows : [{ สถานะข้อมูล: 'ไม่พบข้อมูลตามเงื่อนไขที่ระบุ' }];
-  const generatedTime = formatThaiTimestamp(meta.generatedAt || new Date());
+  const generatedTime = formatThaiTimestamp(exportedAt);
 
   const tableBorder = {
     style: BorderStyle.SINGLE,
@@ -310,7 +338,7 @@ export async function exportToPdf(
   meta: ExportMetadata,
   outputPath: string
 ): Promise<string> {
-  // --- Thai font resolution: prefer bundled static font, then system fonts ---
+  const exportedAt = meta.generatedAt ?? new Date();
   const bundledLeelawUI = path.join(__dirname, 'fonts', 'LeelawUI.ttf');
   const winFontsDir = 'C:\\Windows\\Fonts';
   const sysSarabun = path.join(winFontsDir, 'THSarabunNew.ttf');
@@ -322,7 +350,7 @@ export async function exportToPdf(
 
   const headers = rows.length > 0 ? Object.keys(rows[0]) : ['สถานะข้อมูล'];
   const dataRows = rows.length > 0 ? rows : [{ สถานะข้อมูล: 'ไม่พบข้อมูลตามเงื่อนไขที่ระบุ' }];
-  const generatedTime = formatThaiTimestamp(meta.generatedAt || new Date());
+  const generatedTime = formatThaiTimestamp(exportedAt);
 
   const doc = new PDFDocument({
     size: 'A4',
@@ -403,7 +431,9 @@ export async function exportReportAllFormats(
   outputDir: string
 ): Promise<ExportedFiles> {
   await fs.mkdir(outputDir, { recursive: true });
-  const stamp = buildFileTimestamp(meta.generatedAt || new Date());
+  const exportedAt = meta.generatedAt ?? new Date();
+  const syncedMeta: ExportMetadata = { ...meta, generatedAt: exportedAt };
+  const stamp = buildFileTimestamp(exportedAt);
   const baseName = `hosxp_ai_report_${stamp}`;
 
   const csvPath = path.join(outputDir, `${baseName}.csv`);
@@ -413,9 +443,9 @@ export async function exportReportAllFormats(
 
   await Promise.all([
     exportToCsv(rows, csvPath),
-    exportToXlsx(rows, meta, xlsxPath),
-    exportToDocx(rows, meta, docxPath),
-    exportToPdf(rows, meta, pdfPath),
+    exportToXlsx(rows, syncedMeta, xlsxPath),
+    exportToDocx(rows, syncedMeta, docxPath),
+    exportToPdf(rows, syncedMeta, pdfPath),
   ]);
 
   return { csvPath, xlsxPath, docxPath, pdfPath };
