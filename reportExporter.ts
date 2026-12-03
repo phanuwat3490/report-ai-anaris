@@ -331,6 +331,53 @@ export async function exportToDocx(
 }
 
 /**
+ * คำนวณความกว้างคอลัมน์ใน PDF ตามความยาวเนื้อหาจริง
+ */
+function computePdfColumnWidths(
+  doc: PDFKit.PDFDocument,
+  headers: string[],
+  dataRows: Record<string, unknown>[],
+  usableWidth: number,
+  cellPadX: number
+): number[] {
+  const colCount = Math.max(headers.length, 1);
+  const minColWidth = Math.min(48, usableWidth / colCount);
+  const maxDesiredWidth = Math.max(minColWidth, usableWidth * 0.42);
+  const sampleRows = dataRows.slice(0, 100);
+
+  const desired = headers.map((h) => {
+    let maxW = doc.widthOfString(String(h)) + cellPadX * 2 + 6;
+    for (const row of sampleRows) {
+      const valStr = String(formatDateValue(row[h]));
+      const w = doc.widthOfString(valStr) + cellPadX * 2 + 6;
+      if (w > maxW) maxW = w;
+    }
+    return Math.min(Math.max(maxW, minColWidth), maxDesiredWidth);
+  });
+
+  const totalDesired = desired.reduce((a, b) => a + b, 0);
+  if (totalDesired <= 0) {
+    return headers.map(() => usableWidth / colCount);
+  }
+
+  if (totalDesired <= usableWidth) {
+    const extra = usableWidth - totalDesired;
+    return desired.map((w) => w + (extra * w) / totalDesired);
+  }
+
+  // Scale down flexible portion above minColWidth so narrow columns stay intact
+  const flexWidths = desired.map((w) => Math.max(0, w - minColWidth));
+  const totalFlex = flexWidths.reduce((a, b) => a + b, 0);
+  const availableFlex = Math.max(0, usableWidth - minColWidth * colCount);
+
+  if (totalFlex <= 0) {
+    return headers.map(() => usableWidth / colCount);
+  }
+
+  return flexWidths.map((fw) => minColWidth + (availableFlex * fw) / totalFlex);
+}
+
+/**
  * 4. ส่งออกเป็นไฟล์ .PDF ด้วย pdfkit (รองรับฟอนต์ภาษาไทยบน Windows)
  */
 export async function exportToPdf(
@@ -352,9 +399,15 @@ export async function exportToPdf(
   const dataRows = rows.length > 0 ? rows : [{ สถานะข้อมูล: 'ไม่พบข้อมูลตามเงื่อนไขที่ระบุ' }];
   const generatedTime = formatThaiTimestamp(exportedAt);
 
+  // Use landscape automatically when there are 4+ columns or long text values
+  const hasLongContent = dataRows.slice(0, 30).some((r) =>
+    headers.some((h) => String(formatDateValue(r[h])).length > 25)
+  );
+  const useLandscape = headers.length >= 4 || hasLongContent;
+
   const doc = new PDFDocument({
     size: 'A4',
-    layout: headers.length > 5 ? 'landscape' : 'portrait',
+    layout: useLandscape ? 'landscape' : 'portrait',
     margin: 32,
   });
 
@@ -374,41 +427,72 @@ export async function exportToPdf(
   doc.moveDown(0.8);
 
   const usableWidth = doc.page.width - doc.page.margins.left - doc.page.margins.right;
-  const colWidth = usableWidth / Math.max(headers.length, 1);
-  const rowHeight = baseSize + 12;
+  const cellPadX = 5;
+  const cellPadY = 5;
+  doc.fontSize(baseSize);
 
-  let y = doc.y;
-  const xStart = doc.page.margins.left;
+  // Measure desired width per column from headers and row values
+  const colWidths = computePdfColumnWidths(doc, headers, dataRows, usableWidth, cellPadX);
+  const colOffsets: number[] = [];
+  let accX = doc.page.margins.left;
+  for (const w of colWidths) {
+    colOffsets.push(accX);
+    accX += w;
+  }
 
-  doc.rect(xStart, y, usableWidth, rowHeight).fill('#1E4E79');
-  doc.fontSize(baseSize).fillColor('#FFFFFF');
-  headers.forEach((h, i) => {
-    doc.text(String(h), xStart + i * colWidth + 4, y + 5, {
-      width: colWidth - 8,
-      height: rowHeight - 6,
-      ellipsis: true,
-    });
-  });
-  y += rowHeight;
+  const drawTableHeader = (startY: number): number => {
+    doc.fontSize(baseSize);
+    const headerHeights = headers.map((h, i) =>
+      doc.heightOfString(String(h), { width: Math.max(colWidths[i] - cellPadX * 2, 12) })
+    );
+    const headerHeight = Math.max(...headerHeights, baseSize) + cellPadY * 2;
 
-  dataRows.forEach((rowObj, rIdx) => {
-    if (y + rowHeight > doc.page.height - doc.page.margins.bottom) {
-      doc.addPage();
-      y = doc.page.margins.top;
-    }
-    if (rIdx % 2 === 1) {
-      doc.rect(xStart, y, usableWidth, rowHeight).fill('#F8FAFC');
-    }
-    doc.rect(xStart, y, usableWidth, rowHeight).stroke('#CBD5E1');
-    doc.fontSize(baseSize).fillColor('#111827');
+    doc.rect(doc.page.margins.left, startY, usableWidth, headerHeight).fill('#1E4E79');
+    doc.fillColor('#FFFFFF');
     headers.forEach((h, i) => {
-      doc.text(String(formatDateValue(rowObj[h])), xStart + i * colWidth + 4, y + 5, {
-        width: colWidth - 8,
-        height: rowHeight - 6,
-        ellipsis: true,
+      doc.text(String(h), colOffsets[i] + cellPadX, startY + cellPadY, {
+        width: Math.max(colWidths[i] - cellPadX * 2, 12),
       });
     });
-    y += rowHeight;
+    return startY + headerHeight;
+  };
+
+  let y = drawTableHeader(doc.y);
+
+  dataRows.forEach((rowObj, rIdx) => {
+    doc.fontSize(baseSize);
+    const cellTexts = headers.map((h) => String(formatDateValue(rowObj[h])));
+    const cellHeights = cellTexts.map((txt, i) =>
+      doc.heightOfString(txt || ' ', { width: Math.max(colWidths[i] - cellPadX * 2, 12) })
+    );
+    const dynamicRowHeight = Math.max(...cellHeights, baseSize) + cellPadY * 2;
+
+    if (y + dynamicRowHeight > doc.page.height - doc.page.margins.bottom) {
+      doc.addPage();
+      y = drawTableHeader(doc.page.margins.top);
+    }
+
+    const xStart = doc.page.margins.left;
+    if (rIdx % 2 === 1) {
+      doc.rect(xStart, y, usableWidth, dynamicRowHeight).fill('#F8FAFC');
+    }
+
+    // Draw outer row box and vertical column dividers
+    doc.rect(xStart, y, usableWidth, dynamicRowHeight).stroke('#CBD5E1');
+    for (let i = 1; i < colOffsets.length; i++) {
+      doc
+        .moveTo(colOffsets[i], y)
+        .lineTo(colOffsets[i], y + dynamicRowHeight)
+        .stroke('#E2E8F0');
+    }
+
+    doc.fontSize(baseSize).fillColor('#111827');
+    cellTexts.forEach((txt, i) => {
+      doc.text(txt, colOffsets[i] + cellPadX, y + cellPadY, {
+        width: Math.max(colWidths[i] - cellPadX * 2, 12),
+      });
+    });
+    y += dynamicRowHeight;
   });
 
   await new Promise<void>((resolve, reject) => {

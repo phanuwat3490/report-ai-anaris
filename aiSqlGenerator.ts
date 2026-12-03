@@ -95,10 +95,11 @@ function buildHybridContext(tables: TableMeta[]): string {
     ...HOSXP_SEMANTIC_RULES.joinKeys.map((j) => `- ${j}`),
     '- IMPORTANT Lab schema: lab_head has vn and lab_order_number (NO lab_order_result). lab_order has lab_order_number, lab_items_code, and lab_order_result. lab_items has lab_items_code and lab_items_name.',
     '- Join lab tables ONLY when the prompt asks about lab tests/results/HbA1c/blood tests: lab_head lh JOIN lab_order lo ON lo.lab_order_number = lh.lab_order_number JOIN lab_items li ON li.lab_items_code = lo.lab_items_code',
-    '- NEVER split multiple ICD-10 diagnosis codes from ovstdiag into duplicate patient/visit rows. Always aggregate multiple ICD-10 codes with GROUP_CONCAT(DISTINCT od.icd10 ORDER BY od.icd10 SEPARATOR \', \') AS icd10_codes and GROUP BY all non-aggregated selected columns.',
+    '- NEVER split multiple ICD-10 diagnosis codes from ovstdiag into duplicate patient/visit rows. Always aggregate multiple ICD-10 codes with GROUP_CONCAT(DISTINCT od.icd10 ORDER BY od.icd10 SEPARATOR \', \') AS icd10_codes and GROUP BY all non-aggregated selected columns, or use EXISTS (SELECT 1 FROM ovstdiag ...).',
+    '- When listing patients with lab results (such as HbA1c), return 1 row per patient using their LATEST lab_order_number (via derived table SELECT lh.hn, MAX(lh.lab_order_number) AS latest_lab_order_number ... GROUP BY lh.hn) and ORDER BY lh.order_date DESC so older visits do not repeat or cause outdated results to match.',
     '- Also aggregate multiple lab items with GROUP_CONCAT(DISTINCT ...) and GROUP BY when listing visits or patients so each patient/visit appears once.',
     '- Always include patient address using COALESCE(NULLIF(TRIM(p.informaddr), \'\'), CONCAT_WS(\' \', NULLIF(p.addrpart, \'\'), IF(NULLIF(p.moopart, \'\') IS NOT NULL, CONCAT(\'หมู่ \', p.moopart), NULL), NULLIF(p.road, \'\'))) AS patient_address whenever selecting patient rows.',
-    '- Select only columns relevant to the user prompt.',
+    '- NEVER use SELECT *. Always select only the clean, human-readable columns relevant to the user prompt.',
     'Clinical & safety rules:',
     `- DM ICD-10: ${HOSXP_SEMANTIC_RULES.clinicalRules.dmIcd10Regex}`,
     `- HT ICD-10: ${HOSXP_SEMANTIC_RULES.clinicalRules.htIcd10Regex}`,
@@ -232,13 +233,22 @@ function buildFallbackSql(promptText: string): string {
 
   return `
     SELECT
-      o.hn,
+      p.hn,
       CONCAT(COALESCE(p.pname, ''), COALESCE(p.fname, ''), ' ', COALESCE(p.lname, '')) AS patient_name,
       ${PATIENT_ADDRESS_EXPR},
       li.lab_items_name,
       TRIM(lo.lab_order_result) AS lab_result,
       lh.order_date AS lab_order_date
-    FROM lab_head lh
+    FROM (
+      SELECT lh.hn, MAX(lh.lab_order_number) AS latest_lab_order_number
+      FROM lab_head lh
+      INNER JOIN lab_order lo ON lo.lab_order_number = lh.lab_order_number
+      INNER JOIN lab_items li ON li.lab_items_code = lo.lab_items_code
+      WHERE li.lab_items_name LIKE '%HbA1c%'
+        AND TRIM(lo.lab_order_result) REGEXP '^[0-9]+(\\.[0-9]+)?$'
+      GROUP BY lh.hn
+    ) latest
+    INNER JOIN lab_head lh ON lh.lab_order_number = latest.latest_lab_order_number
     INNER JOIN lab_order lo ON lo.lab_order_number = lh.lab_order_number
     INNER JOIN lab_items li ON li.lab_items_code = lo.lab_items_code
     INNER JOIN ovst o ON o.vn = lh.vn
@@ -248,7 +258,8 @@ function buildFallbackSql(promptText: string): string {
       AND TRIM(lo.lab_order_result) REGEXP '^[0-9]+(\\.[0-9]+)?$'
       AND CAST(TRIM(lo.lab_order_result) AS DECIMAL(6,2)) ${operator} ${threshold}
       ${clinicalFilter}
-    LIMIT 50
+    ORDER BY lh.order_date DESC, p.hn ASC
+    LIMIT 200
   `.trim();
 }
 
