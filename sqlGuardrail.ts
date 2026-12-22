@@ -90,9 +90,11 @@ export function validateReadOnlySql(rawSql: string): GuardrailResult {
     }
   }
 
-  // ตรวจและบังคับ LIMIT ไม่เกินเพดานสูงสุด
+  // ตรวจและบังคับ LIMIT ไม่เกินเพดานสูงสุด (รองรับ LIMIT n, LIMIT offset, n และ LIMIT n OFFSET offset)
   const maxLimit = HOSXP_SEMANTIC_RULES.clinicalRules.maxLimit;
-  const limitMatch = withoutTrailingSemi.match(/\bLIMIT\s+(\d+)(?:\s*,\s*(\d+))?\s*$/i);
+  const limitMatch = withoutTrailingSemi.match(
+    /\bLIMIT\s+(\d+)(?:\s*,\s*(\d+)|\s+OFFSET\s+\d+)?\s*$/i
+  );
   let finalSql = withoutTrailingSemi;
 
   if (!limitMatch) {

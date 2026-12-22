@@ -4,7 +4,7 @@ import path from 'node:path';
 import express from 'express';
 import mysql from 'mysql2/promise';
 import { generateAndValidateSql } from './aiSqlGenerator.js';
-import { DB_CONFIG } from './config.js';
+import { AI_CONFIG, DB_CONFIG, SECURITY_CONFIG } from './config.js';
 import { exportToCsv, exportToDocx, exportToPdf, exportToXlsx } from './reportExporter.js';
 import { validateReadOnlySql } from './sqlGuardrail.js';
 import {
@@ -21,10 +21,87 @@ const app = express();
 const PORT = Number(process.env.PORT || 3000);
 
 const BLOCKED_INTENT_PATTERN =
-  /(?:^|\s|[^\u0E00-\u0E7F])(ลบข้อมูล|ลบผู้ป่วย|ลบตาราง|ลบทิ้ง|ล้างข้อมูล|แก้ไขข้อมูล|แก้ไขผล|อัปเดตข้อมูล|อัพเดตข้อมูล|เปลี่ยนแปลงข้อมูล|เพิ่มข้อมูล|บันทึกข้อมูลใหม่|insert\s+into|update\s+\w+\s+set|delete\s+from|drop\s+table|truncate\s+table|alter\s+table)(?:$|\s|[^\u0E00-\u0E7F])/i;
+  /(?:ลบข้อมูล|ลบผู้ป่วย|ลบตาราง|ลบทิ้ง|ล้างข้อมูล|ลบประวัติ|แก้ไขข้อมูล|แก้ไขผล|แก้ไขประวัติ|แก้ไขผู้ป่วย|อัปเดตข้อมูล|อัพเดตข้อมูล|เปลี่ยนแปลงข้อมูล|เพิ่มข้อมูล|เพิ่มผู้ป่วย|บันทึกข้อมูลใหม่|\b(?:insert\s+into|update\s+\w+\s+set|delete\s+from|drop\s+table|truncate\s+table|alter\s+table)\b)/i;
 
 app.use(express.json({ limit: '10mb' }));
 app.use(express.static(path.resolve(process.cwd(), 'public')));
+
+app.get('/api/health', async (_req, res) => {
+  const dbStatus: { ok: boolean; error?: string } = { ok: false };
+  const aiStatus: { ok: boolean; error?: string } = { ok: false };
+
+  let conn: mysql.Connection | null = null;
+  try {
+    conn = await createDbConnection();
+    await conn.query({ sql: 'SELECT 1', timeout: 5_000 });
+    dbStatus.ok = true;
+  } catch (err) {
+    dbStatus.error = (err as Error).message;
+  } finally {
+    if (conn) await conn.end().catch(() => {});
+  }
+
+  try {
+    const aiRes = await fetch(`${AI_CONFIG.ollamaBaseUrl}/api/tags`, {
+      signal: AbortSignal.timeout(5_000),
+    });
+    if (aiRes.ok) {
+      aiStatus.ok = true;
+    } else {
+      aiStatus.error = `HTTP ${aiRes.status}`;
+    }
+  } catch (err) {
+    aiStatus.error = (err as Error).message;
+  }
+
+  const allOk = dbStatus.ok && aiStatus.ok;
+  res.status(allOk ? 200 : 503).json({
+    status: allOk ? 'ok' : 'degraded',
+    db: dbStatus,
+    ai: aiStatus,
+    authRequired: Boolean(SECURITY_CONFIG.apiAccessKey),
+    maskPdpa: SECURITY_CONFIG.maskPdpa,
+    timestamp: new Date().toISOString(),
+  });
+});
+
+app.use('/api', (req, res, next) => {
+  if (!SECURITY_CONFIG.apiAccessKey) {
+    next();
+    return;
+  }
+  const headerKey = String(req.headers['x-api-key'] || '');
+  const bearer = String(req.headers.authorization || '').replace(/^Bearer\s+/i, '');
+  if (headerKey === SECURITY_CONFIG.apiAccessKey || bearer === SECURITY_CONFIG.apiAccessKey) {
+    next();
+    return;
+  }
+  res.status(401).json({ error: 'Unauthorized: invalid or missing API key' });
+});
+
+function maskSensitiveValue(key: string, value: unknown): unknown {
+  if (value === null || value === undefined) return value;
+  const str = String(value);
+  const lowerKey = key.toLowerCase();
+  if (lowerKey === 'cid' && str.length >= 6) {
+    return `${str.slice(0, 3)}${'*'.repeat(str.length - 5)}${str.slice(-2)}`;
+  }
+  if ((lowerKey === 'hometel' || lowerKey === 'phone' || lowerKey === 'tel') && str.length >= 5) {
+    return `${str.slice(0, 3)}${'*'.repeat(str.length - 5)}${str.slice(-2)}`;
+  }
+  return value;
+}
+
+function maskSensitiveRows(rows: Record<string, unknown>[]): Record<string, unknown>[] {
+  if (!SECURITY_CONFIG.maskPdpa) return rows;
+  return rows.map((row) => {
+    const masked: Record<string, unknown> = {};
+    for (const [k, v] of Object.entries(row)) {
+      masked[k] = maskSensitiveValue(k, v);
+    }
+    return masked;
+  });
+}
 
 async function createDbConnection() {
   return mysql.createConnection(DB_CONFIG);
@@ -147,7 +224,8 @@ app.post('/api/query', async (req, res) => {
 
     conn = await createDbConnection();
     const [rawRows, fields] = await conn.query({ sql: finalSql, timeout: 30_000 });
-    const rows = Array.isArray(rawRows) ? (rawRows as Record<string, unknown>[]) : [];
+    const rawQueryRows = Array.isArray(rawRows) ? (rawRows as Record<string, unknown>[]) : [];
+    const rows = maskSensitiveRows(rawQueryRows);
     const columns =
       rows.length > 0
         ? Object.keys(rows[0])
@@ -196,7 +274,8 @@ app.post('/api/export', async (req, res) => {
   const format = String(req.body?.format || '').toLowerCase();
   const promptText = String(req.body?.promptText || '');
   const generatedSql = String(req.body?.generatedSql || '');
-  const rows = Array.isArray(req.body?.rows) ? (req.body.rows as Record<string, unknown>[]) : [];
+  const rawExportRows = Array.isArray(req.body?.rows) ? (req.body.rows as Record<string, unknown>[]) : [];
+  const rows = maskSensitiveRows(rawExportRows);
 
   if (!['csv', 'xlsx', 'docx', 'pdf'].includes(format)) {
     res.status(400).json({ error: 'รองรับเฉพาะไฟล์ csv, xlsx, docx และ pdf เท่านั้น' });

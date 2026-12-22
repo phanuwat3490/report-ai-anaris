@@ -98,6 +98,7 @@ function buildHybridContext(tables: TableMeta[]): string {
     '- NEVER split multiple ICD-10 diagnosis codes from ovstdiag into duplicate patient/visit rows. Always aggregate multiple ICD-10 codes with GROUP_CONCAT(DISTINCT od.icd10 ORDER BY od.icd10 SEPARATOR \', \') AS icd10_codes and GROUP BY all non-aggregated selected columns, or use EXISTS (SELECT 1 FROM ovstdiag ...).',
     '- When listing patients with lab results (such as HbA1c), return 1 row per patient using their LATEST lab_order_number (via derived table SELECT lh.hn, MAX(lh.lab_order_number) AS latest_lab_order_number ... GROUP BY lh.hn) and ORDER BY lh.order_date DESC so older visits do not repeat or cause outdated results to match.',
     '- Also aggregate multiple lab items with GROUP_CONCAT(DISTINCT ...) and GROUP BY when listing visits or patients so each patient/visit appears once.',
+    '- When filtering serum/blood Creatinine or Uric Acid (unless the prompt explicitly asks for urine), exclude Urine tests with `AND li.lab_items_name NOT LIKE \'%Urine%\'`.',
     '- Always include patient address using COALESCE(NULLIF(TRIM(p.informaddr), \'\'), CONCAT_WS(\' \', NULLIF(p.addrpart, \'\'), IF(NULLIF(p.moopart, \'\') IS NOT NULL, CONCAT(\'หมู่ \', p.moopart), NULL), NULLIF(p.road, \'\'))) AS patient_address whenever selecting patient rows.',
     '- NEVER use SELECT *. Always select only the clean, human-readable columns relevant to the user prompt.',
     'Clinical & safety rules:',
@@ -131,6 +132,52 @@ const PATIENT_ADDRESS_EXPR =
 function buildFallbackSql(promptText: string): string {
   const lower = promptText.toLowerCase();
 
+  const hnMatch = promptText.match(/\bhn\s*[:#]?\s*([0-9]{1,12})\b/i);
+  if (hnMatch) {
+    const hn = hnMatch[1].replace(/'/g, "''");
+    if (/แล็บ|lab|ผลตรวจ/.test(lower)) {
+      return `
+        SELECT
+          p.hn,
+          CONCAT(COALESCE(p.pname, ''), COALESCE(p.fname, ''), ' ', COALESCE(p.lname, '')) AS patient_name,
+          ${PATIENT_ADDRESS_EXPR},
+          lh.order_date AS lab_order_date,
+          li.lab_items_name,
+          TRIM(lo.lab_order_result) AS lab_result,
+          li.lab_items_normal_value
+        FROM patient p
+        INNER JOIN lab_head lh ON lh.hn = p.hn
+        INNER JOIN lab_order lo ON lo.lab_order_number = lh.lab_order_number
+        INNER JOIN lab_items li ON li.lab_items_code = lo.lab_items_code
+        WHERE p.hn = '${hn}'
+        ORDER BY lh.order_date DESC, lh.lab_order_number DESC
+        LIMIT 200
+      `.trim();
+    }
+
+    return `
+      SELECT
+        p.hn,
+        CONCAT(COALESCE(p.pname, ''), COALESCE(p.fname, ''), ' ', COALESCE(p.lname, '')) AS patient_name,
+        ${PATIENT_ADDRESS_EXPR},
+        o.vn,
+        o.vstdate,
+        o.main_dep,
+        d.name AS doctor_name,
+        pt.name AS pttype_name,
+        GROUP_CONCAT(DISTINCT od.icd10 ORDER BY od.icd10 SEPARATOR ', ') AS icd10_codes
+      FROM patient p
+      LEFT JOIN ovst o ON o.hn = p.hn
+      LEFT JOIN doctor d ON d.code = o.doctor
+      LEFT JOIN pttype pt ON pt.pttype = o.pttype
+      LEFT JOIN ovstdiag od ON od.vn = o.vn
+      WHERE p.hn = '${hn}'
+      GROUP BY p.hn, p.pname, p.fname, p.lname, p.informaddr, p.addrpart, p.moopart, p.road, o.vn, o.vstdate, o.main_dep, d.name, pt.name
+      ORDER BY o.vstdate DESC, o.vn DESC
+      LIMIT 50
+    `.trim();
+  }
+
   const nameMatch = promptText.match(/(?:นางสาว|นาง|นาย|ด\.ช\.|ด\.ญ\.)\s*([ก-๙a-zA-Z]+)\s+([ก-๙a-zA-Z]+)/);
   if (nameMatch) {
     const firstName = nameMatch[1].replace(/'/g, "''");
@@ -155,6 +202,42 @@ function buildFallbackSql(promptText: string): string {
         AND p.lname LIKE '%${lastName}%'
       GROUP BY p.hn, p.pname, p.fname, p.lname, p.informaddr, p.addrpart, p.moopart, p.road, o.vn, o.vstdate, o.main_dep, d.name, pt.name
       LIMIT 50
+    `.trim();
+  }
+
+  if (/วันนัด|นัดหมาย|\boapp\b/.test(lower)) {
+    return `
+      SELECT
+        p.hn,
+        CONCAT(COALESCE(p.pname, ''), COALESCE(p.fname, ''), ' ', COALESCE(p.lname, '')) AS patient_name,
+        ${PATIENT_ADDRESS_EXPR},
+        oa.nextdate,
+        oa.clinic,
+        oa.depcode,
+        oa.oapp_status_id
+      FROM (SELECT oapp_id, hn, nextdate, clinic, depcode, oapp_status_id FROM oapp ORDER BY oapp_id DESC LIMIT 200) oa
+      INNER JOIN patient p ON p.hn = oa.hn
+      ORDER BY oa.nextdate DESC, oa.oapp_id DESC
+      LIMIT 200
+    `.trim();
+  }
+
+  if (/แพทย์|หมอ|สิทธิ/.test(lower) && !/hba1c|lab|แล็บ|ครีเอตินีน|คอเลสเตอรอล|กรดยูริก|ไทรอยด์/.test(lower)) {
+    return `
+      SELECT
+        o.hn,
+        CONCAT(COALESCE(p.pname, ''), COALESCE(p.fname, ''), ' ', COALESCE(p.lname, '')) AS patient_name,
+        ${PATIENT_ADDRESS_EXPR},
+        o.vn,
+        o.vstdate,
+        d.name AS doctor_name,
+        pt.name AS pttype_name
+      FROM (SELECT vn, hn, vstdate, doctor, pttype FROM ovst ORDER BY vn DESC LIMIT 200) o
+      INNER JOIN patient p ON p.hn = o.hn
+      LEFT JOIN doctor d ON d.code = o.doctor
+      LEFT JOIN pttype pt ON pt.pttype = o.pttype
+      ORDER BY o.vn DESC
+      LIMIT 200
     `.trim();
   }
 
@@ -185,10 +268,21 @@ function buildFallbackSql(promptText: string): string {
     if (/ครีเอตินีน|creatinine/.test(rawKey)) labNameLike = '%Creatinine%';
     else if (/กรดยูริก|uric/.test(rawKey)) labNameLike = '%Uric%';
     else if (/ไทรอยด์|tsh/.test(rawKey)) labNameLike = '%TSH%';
-    else if (/คอเลสเตอรอลรวม|total\s*cholesterol/.test(rawKey)) labNameLike = '%Total Cholesterol%';
 
     const threshold = labMatch[2] ? Number(labMatch[2]) : 200;
     const operator = detectComparisonOperator(promptText);
+    const asksUrine = /ปัสสาวะ|urine/i.test(promptText);
+    const asksCrystal = /crystal|ผลึก/i.test(promptText);
+    const extraLabFilters = [
+      /ครีเอตินีน|creatinine|กรดยูริก|uric/.test(rawKey) && !asksUrine
+        ? "AND li.lab_items_name NOT LIKE '%Urine%'"
+        : '',
+      /กรดยูริก|uric/.test(rawKey) && !asksCrystal
+        ? "AND li.lab_items_name NOT LIKE '%crystal%'"
+        : '',
+    ]
+      .filter(Boolean)
+      .join('\n        ');
 
     return `
       SELECT
@@ -204,10 +298,29 @@ function buildFallbackSql(promptText: string): string {
       INNER JOIN ovst o ON o.vn = lh.vn
       INNER JOIN patient p ON p.hn = o.hn
       WHERE li.lab_items_name LIKE '${labNameLike}'
+        ${extraLabFilters}
         AND TRIM(lo.lab_order_result) REGEXP '^[0-9]+(\\.[0-9]+)?$'
         AND CAST(TRIM(lo.lab_order_result) AS DECIMAL(8,2)) ${operator} ${threshold}
       ORDER BY lh.order_date DESC
       LIMIT 50
+    `.trim();
+  }
+
+  if (
+    /ผู้ป่วยทั้งหมด|รายชื่อผู้ป่วย/.test(lower) &&
+    !/hba1c|น้ำตาลสะสม|เบาหวาน|dm|ความดัน|ht/.test(lower)
+  ) {
+    return `
+      SELECT
+        p.hn,
+        CONCAT(COALESCE(p.pname, ''), COALESCE(p.fname, ''), ' ', COALESCE(p.lname, '')) AS patient_name,
+        p.birthday,
+        p.sex,
+        p.hometel,
+        ${PATIENT_ADDRESS_EXPR}
+      FROM patient p
+      ORDER BY p.hn DESC
+      LIMIT 200
     `.trim();
   }
 
@@ -301,7 +414,7 @@ function validatePromptIntent(promptText: string): { allowed: boolean; reason?: 
   const normalized = promptText.trim();
 
   const dangerousIntentPattern =
-    /(?:^|\s|[^\u0E00-\u0E7F])(ลบข้อมูล|ลบผู้ป่วย|ลบตาราง|ลบทิ้ง|ล้างข้อมูล|แก้ไขข้อมูล|แก้ไขผล|อัปเดตข้อมูล|อัพเดตข้อมูล|เปลี่ยนแปลงข้อมูล|เพิ่มข้อมูล|บันทึกข้อมูลใหม่|insert\s+into|update\s+\w+\s+set|delete\s+from|drop\s+table|truncate\s+table|alter\s+table)(?:$|\s|[^\u0E00-\u0E7F])/i;
+    /(?:ลบข้อมูล|ลบผู้ป่วย|ลบตาราง|ลบทิ้ง|ล้างข้อมูล|ลบประวัติ|แก้ไขข้อมูล|แก้ไขผล|แก้ไขประวัติ|แก้ไขผู้ป่วย|อัปเดตข้อมูล|อัพเดตข้อมูล|เปลี่ยนแปลงข้อมูล|เพิ่มข้อมูล|เพิ่มผู้ป่วย|บันทึกข้อมูลใหม่|\b(?:insert\s+into|update\s+\w+\s+set|delete\s+from|drop\s+table|truncate\s+table|alter\s+table)\b)/i;
 
   if (dangerousIntentPattern.test(normalized)) {
     return {

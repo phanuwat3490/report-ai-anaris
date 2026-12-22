@@ -1,5 +1,42 @@
 [
   {
+    "id": "tpl_1797833105221",
+    "title": "ขอรายชื่อผู้ป่วยที่มีค่า ครีเอตินีน ตั้งแต่ 1.5",
+    "promptText": "ขอรายชื่อผู้ป่วยที่มีค่า ครีเอตินีน ตั้งแต่ 1.5",
+    "sql": "SELECT\n        o.hn,\n        CONCAT(COALESCE(p.pname, ''), COALESCE(p.fname, ''), ' ', COALESCE(p.lname, '')) AS patient_name,\n        COALESCE(NULLIF(TRIM(p.informaddr), ''), CONCAT_WS(' ', NULLIF(p.addrpart, ''), IF(NULLIF(p.moopart, '') IS NOT NULL, CONCAT('หมู่ ', p.moopart), NULL), NULLIF(p.road, ''))) AS patient_address,\n        li.lab_items_name,\n        TRIM(lo.lab_order_result) AS lab_result,\n        lh.order_date AS lab_order_date\n      FROM lab_head lh\n      INNER JOIN lab_order lo ON lo.lab_order_number = lh.lab_order_number\n      INNER JOIN lab_items li ON li.lab_items_code = lo.lab_items_code\n      INNER JOIN ovst o ON o.vn = lh.vn\n      INNER JOIN patient p ON p.hn = o.hn\n      WHERE li.lab_items_name LIKE '%Creatinine%'\n        AND TRIM(lo.lab_order_result) REGEXP '^[0-9]+(\\.[0-9]+)?$'\n        AND CAST(TRIM(lo.lab_order_result) AS DECIMAL(8,2)) >= 1.5\n      ORDER BY lh.order_date DESC\n      LIMIT 50",
+    "selectedTables": [
+      "lab_items",
+      "lab_head",
+      "lab_order",
+      "patient",
+      "ovst",
+      "vn_stat"
+    ],
+    "usageCount": 0,
+    "createdAt": "2026-12-21T06:05:05.221Z",
+    "updatedAt": "2026-12-21T06:05:05.221Z"
+  },
+  {
+    "id": "tpl_1795748371292",
+    "title": "ขอรายชื่อผู้ป่วยเบาหวานความดัน ที่มีผล HbA1c เกิน 7",
+    "promptText": "ขอรายชื่อผู้ป่วยเบาหวานความดัน ที่มีผล HbA1c เกิน 7",
+    "sql": "SELECT p.hn, CONCAT(COALESCE(p.pname, ''), COALESCE(p.fname, ''), ' ', COALESCE(p.lname, '')) AS patient_name, COALESCE(NULLIF(TRIM(p.informaddr), ''), CONCAT_WS(' ', NULLIF(p.addrpart, ''), IF(NULLIF(p.moopart, '') IS NOT NULL, CONCAT('หมู่ ', p.moopart), NULL), NULLIF(p.road, ''))) AS patient_address, p.cid, p.birthday, p.sex, o.vstdate AS latest_vstdate, pt.name AS pttype_name, d.name AS doctor_name, li.lab_items_name, TRIM(lo.lab_order_result) AS lab_result, lh.order_date AS lab_order_date\nFROM (\n  SELECT lh.hn, MAX(lh.lab_order_number) AS latest_lab_order_number\n  FROM lab_head lh\n  INNER JOIN lab_order lo ON lo.lab_order_number = lh.lab_order_number\n  INNER JOIN lab_items li ON li.lab_items_code = lo.lab_items_code\n  WHERE li.lab_items_name LIKE '%HbA1c%'\n    AND TRIM(lo.lab_order_result) REGEXP '^[0-9]+(\\.[0-9]+)?$'\n  GROUP BY lh.hn\n) latest\nINNER JOIN lab_head lh ON lh.lab_order_number = latest.latest_lab_order_number\nINNER JOIN lab_order lo ON lo.lab_order_number = lh.lab_order_number\nINNER JOIN lab_items li ON li.lab_items_code = lo.lab_items_code\nINNER JOIN ovst o ON o.vn = lh.vn\nINNER JOIN patient p ON p.hn = o.hn\nLEFT JOIN vn_stat v ON v.vn = o.vn\nLEFT JOIN pttype pt ON pt.pttype = o.pttype\nLEFT JOIN doctor d ON d.code = o.doctor\nWHERE li.lab_items_name LIKE '%HbA1c%'\n  AND TRIM(lo.lab_order_result) REGEXP '^[0-9]+(\\.[0-9]+)?$'\n  AND CAST(TRIM(lo.lab_order_result) AS DECIMAL(6,2)) > 7\n  AND (\n    EXISTS (\n      SELECT 1 FROM ovstdiag od\n      WHERE od.vn = o.vn AND od.icd10 REGEXP '^(E1[0-4]|I1[0-5])'\n    )\n    OR v.pdx REGEXP '^(E1[0-4]|I1[0-5])'\n  )\nORDER BY lh.order_date DESC, p.hn ASC\nLIMIT 200",
+    "selectedTables": [
+      "vn_stat",
+      "ovst",
+      "patient",
+      "ovstdiag",
+      "lab_head",
+      "lab_order",
+      "lab_items",
+      "pttype",
+      "doctor"
+    ],
+    "usageCount": 10,
+    "createdAt": "2026-11-27T02:59:31.292Z",
+    "updatedAt": "2026-12-21T01:33:43.767Z"
+  },
+  {
     "id": "tpl_1795748628324",
     "title": "ขอรายชื่อผู้ป่วยเบาหวานความดัน ที่มีผล HbA1c ไม่เกิน 7",
     "promptText": "ขอรายชื่อผู้ป่วยเบาหวานความดัน ที่มีผล HbA1c ไม่เกิน 7",
@@ -18,26 +55,6 @@
     "usageCount": 10,
     "createdAt": "2026-11-27T03:03:48.324Z",
     "updatedAt": "2026-12-02T01:14:14.583Z"
-  },
-  {
-    "id": "tpl_1795748371292",
-    "title": "ขอรายชื่อผู้ป่วยเบาหวานความดัน ที่มีผล HbA1c เกิน 7",
-    "promptText": "ขอรายชื่อผู้ป่วยเบาหวานความดัน ที่มีผล HbA1c เกิน 7",
-    "sql": "SELECT p.hn, CONCAT(COALESCE(p.pname, ''), COALESCE(p.fname, ''), ' ', COALESCE(p.lname, '')) AS patient_name, COALESCE(NULLIF(TRIM(p.informaddr), ''), CONCAT_WS(' ', NULLIF(p.addrpart, ''), IF(NULLIF(p.moopart, '') IS NOT NULL, CONCAT('หมู่ ', p.moopart), NULL), NULLIF(p.road, ''))) AS patient_address, p.cid, p.birthday, p.sex, o.vstdate AS latest_vstdate, pt.name AS pttype_name, d.name AS doctor_name, li.lab_items_name, TRIM(lo.lab_order_result) AS lab_result, lh.order_date AS lab_order_date\nFROM (\n  SELECT lh.hn, MAX(lh.lab_order_number) AS latest_lab_order_number\n  FROM lab_head lh\n  INNER JOIN lab_order lo ON lo.lab_order_number = lh.lab_order_number\n  INNER JOIN lab_items li ON li.lab_items_code = lo.lab_items_code\n  WHERE li.lab_items_name LIKE '%HbA1c%'\n    AND TRIM(lo.lab_order_result) REGEXP '^[0-9]+(\\.[0-9]+)?$'\n  GROUP BY lh.hn\n) latest\nINNER JOIN lab_head lh ON lh.lab_order_number = latest.latest_lab_order_number\nINNER JOIN lab_order lo ON lo.lab_order_number = lh.lab_order_number\nINNER JOIN lab_items li ON li.lab_items_code = lo.lab_items_code\nINNER JOIN ovst o ON o.vn = lh.vn\nINNER JOIN patient p ON p.hn = o.hn\nLEFT JOIN vn_stat v ON v.vn = o.vn\nLEFT JOIN pttype pt ON pt.pttype = o.pttype\nLEFT JOIN doctor d ON d.code = o.doctor\nWHERE li.lab_items_name LIKE '%HbA1c%'\n  AND TRIM(lo.lab_order_result) REGEXP '^[0-9]+(\\.[0-9]+)?$'\n  AND CAST(TRIM(lo.lab_order_result) AS DECIMAL(6,2)) > 7\n  AND (\n    EXISTS (\n      SELECT 1 FROM ovstdiag od\n      WHERE od.vn = o.vn AND od.icd10 REGEXP '^(E1[0-4]|I1[0-5])'\n    )\n    OR v.pdx REGEXP '^(E1[0-4]|I1[0-5])'\n  )\nORDER BY lh.order_date DESC, p.hn ASC\nLIMIT 200",
-    "selectedTables": [
-      "vn_stat",
-      "ovst",
-      "patient",
-      "ovstdiag",
-      "lab_head",
-      "lab_order",
-      "lab_items",
-      "pttype",
-      "doctor"
-    ],
-    "usageCount": 9,
-    "createdAt": "2026-11-27T02:59:31.292Z",
-    "updatedAt": "2026-12-02T01:20:33.648Z"
   },
   {
     "id": "tpl_1795752626311",
